@@ -346,8 +346,6 @@ export default async function StaffingPage({ params }: { params: Promise<{ id: s
     });
   }
 
-  const standLocations = (locations ?? []).filter((l) => l.location_type === "food_stand");
-
   return (
     <div className="flex flex-col gap-6">
       <TableSketchPhoto
@@ -435,11 +433,6 @@ export default async function StaffingPage({ params }: { params: Promise<{ id: s
         <div className="flex flex-col gap-3 rounded-lg border border-border-classic bg-surface p-4">
           {renderDutyRows(PHASE_DUTIES.reception)}
         </div>
-        {standLocations.length > 0 ? (
-          <StaffingLocationList items={buildLocationItems(standLocations, "reception", false)} />
-        ) : (
-          <p className="text-sm text-foreground/60">אין עמדות באירוע. ייבאו מהסקיצה או הוסיפו ידנית.</p>
-        )}
       </section>
 
       <section className="flex flex-col gap-3">

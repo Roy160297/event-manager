@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 import { parseExcelBuffer } from "@/lib/csv-import";
 import { guessGuestMapping, mapGuestRows } from "@/lib/guestImport";
-import { parseSketchHtml, renderSketchSvg, seatedTotal, sketchDraft, sketchDraftFromSvg, sketchSummary } from "@/lib/iplanSketch";
+import { parseSketchHtml, renderSketchSvg, seatedTotal, sketchDraft, sketchDraftFromSvg, sketchSummary, svgHasStandGeometry } from "@/lib/iplanSketch";
 
 // Shapes as they appear in iPlan's sketch print page: JSON inside an attribute,
 // quotes written as &quot;.
@@ -36,8 +36,8 @@ const html = [
     name: "שולחן הושבה 16", dimensions_without_chairs: true, width_without_chairs: 390, height_without_chairs: 90,
     table: { id: 2, num: 2, optioned: false, seats_count: 18, seated_total_guests_count: 0, seated_optioned_guests_count: 0 },
   }),
-  // a second stand with the same caption must not be listed twice
-  shapeAttr({ x: 10, y: 10, rotate_angle: 0, height: 90, width: 300, seatable: false, shape_text: "סלטים", z_index: 144, id: "8", name: "מזנון מטבח פתוח 300/90" }),
+  // the same stand drawn twice in the same spot must not be listed twice
+  shapeAttr({ x: 2829.71, y: 1892.72, rotate_angle: 0, height: 90, width: 300, seatable: false, shape_text: "סלטים", z_index: 144, id: "8", name: "מזנון מטבח פתוח 300/90" }),
 ].join("\n");
 
 describe("parseSketchHtml", () => {
@@ -102,6 +102,54 @@ describe("sketchDraftFromSvg", () => {
 
   it("returns nothing for a drawing with no captions", () => {
     expect(sketchDraftFromSvg("<svg></svg>")).toEqual({ tables: [], foodStands: [] });
+  });
+});
+
+// A hall like the venue's: fish + chicken strips touching on the left, two
+// separate stands on top, and a row of three touching strips on the right.
+function stand(label: string, x: number, y: number, width = 40, height = 160, angle = 0) {
+  return shapeAttr({ x, y, rotate_angle: angle, height, width, seatable: false, shape_text: label, z_index: 1, id: `${label}${x}${y}`, name: "מזנון" });
+}
+
+describe("neighbouring stands share a waiter", () => {
+  const hall = [
+    stand("דג", 200, 100),
+    stand("עוף", 200, 260),
+    stand("בשר כבול", 700, 50, 300, 40),
+    stand("סלטים", 1200, 50, 300, 40),
+    stand("בשר", 3000, 500, 40, 160),
+    stand("עוף", 3000, 660, 40, 160),
+    stand("דג", 3000, 820, 40, 160),
+  ].join("\n");
+
+  it("makes one stand of every touching pair, and leaves distant stands alone", () => {
+    const labels = sketchDraft(parseSketchHtml(hall)).foodStands.map((s) => s.label);
+    expect(labels).toEqual(["דג + עוף", "בשר כבול", "סלטים", "בשר + עוף", "דג"]);
+  });
+
+  it("keeps same-named stands apart when they are different stands", () => {
+    const twoPairs = [stand("דג", 0, 0), stand("עוף", 0, 160), stand("דג", 2000, 0), stand("עוף", 2000, 160)].join("\n");
+    expect(sketchDraft(parseSketchHtml(twoPairs)).foodStands.map((s) => s.label)).toEqual(["דג + עוף", "דג + עוף (2)"]);
+  });
+
+  it("pairs rotated strips by their real outline, not their bounding box", () => {
+    // two diagonal strips lying side by side, plus a third far away whose
+    // axis-aligned box would overlap theirs
+    const diagonal = [stand("א", 0, 0, 40, 300, 45), stand("ב", 80, 0, 40, 300, 45), stand("ג", 190, 230, 40, 40)].join("\n");
+    expect(sketchDraft(parseSketchHtml(diagonal)).foodStands.map((s) => s.label)).toEqual(["א + ב", "ג"]);
+  });
+
+  it("reads the same pairs back from the drawing kept on the event", () => {
+    const sketch = parseSketchHtml(hall);
+    const svg = renderSketchSvg(sketch);
+    expect(svgHasStandGeometry(svg)).toBe(true);
+    expect(sketchDraftFromSvg(svg).foodStands).toEqual(sketchDraft(sketch).foodStands);
+  });
+
+  it("lists stands of an older drawing (no positions) one by one", () => {
+    const old = '<svg><text x="1" y="1">דג</text><text x="2" y="2">עוף</text><text x="3" y="3">דג</text></svg>';
+    expect(svgHasStandGeometry(old)).toBe(false);
+    expect(sketchDraftFromSvg(old).foodStands).toEqual([{ label: "דג" }, { label: "עוף" }]);
   });
 });
 

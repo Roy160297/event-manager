@@ -12,7 +12,7 @@ export const PHASE_LABELS: Record<EventPhase, string> = {
 // floating waiter, one per event) next to its stands and tables.
 export const PHASE_DUTIES: Record<EventPhase, EventDuty[]> = {
   event: ["runner", "family_waiter", "hostess", "barista"],
-  reception: ["door", "piloting", "hall_prep", "clearing"],
+  reception: ["door", "station", "piloting", "hall_prep", "clearing"],
   hall: ["joker"],
 };
 
@@ -27,6 +27,9 @@ export function dutyPhase(duty: EventDuty): EventPhase {
 // family, hostess, barista) are manual only.
 export const DUTY_QUOTAS: Partial<Record<WaiterSkill, number>> = {
   door: 1,
+  // The reception always has the same four stands (three in a row, one in the
+  // corner), so they are a quota rather than places read from the sketch.
+  station: 4,
   runner: 2,
   joker: 1,
   hall_prep: 6,

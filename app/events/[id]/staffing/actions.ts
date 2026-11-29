@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { extractPdfText } from "@/lib/pdfImport";
 import { normalizeWaiterName, parseEventWaiterRoster } from "@/lib/eventWaiterImport";
 import { parseTableSketchDraft } from "@/lib/tableSketchImport";
-import { sketchDraftFromSvg } from "@/lib/iplanSketch";
+import { sketchDraftFromSvg, svgHasStandGeometry } from "@/lib/iplanSketch";
 import { syncLocationsFromSketch } from "@/lib/sketchSync";
 import { planSkillAssignments } from "@/lib/waiterAutoAssign";
 import { EVENT_DUTIES, dutyPhase } from "@/lib/waiterDuties";
@@ -427,9 +427,19 @@ export async function reimportLocationsFromSketch(
   if (downloadError || !file) throw new Error(downloadError?.message ?? "לא ניתן לקרוא את הסקיצה");
 
   // A sketch synced from iPlan is kept as a drawing (SVG); an uploaded one as a PDF.
-  const draft = isSvg
-    ? { ...sketchDraftFromSvg(await file.text()), warnings: [] as string[] }
-    : parseTableSketchDraft(await extractPdfText(Buffer.from(await file.arrayBuffer())));
+  let draft: { tables: { label: string; capacity: number; seated: number }[]; foodStands: { label: string }[]; warnings: string[] };
+  if (isSvg) {
+    const svg = await file.text();
+    draft = { ...sketchDraftFromSvg(svg), warnings: [] };
+    if (draft.foodStands.length > 0 && !svgHasStandGeometry(svg)) {
+      draft.warnings.push("הסקיצה נשמרה לפני שעמדות נשמרו עם מיקומן, ולכן לא זוהו עמדות צמודות. הריצו סנכרון מ-iPlan מחדש כדי לאחד אותן.");
+    }
+  } else {
+    draft = parseTableSketchDraft(await extractPdfText(Buffer.from(await file.arrayBuffer())));
+    if (draft.foodStands.length > 1) {
+      draft.warnings.push("קובץ PDF לא כולל מיקום עמדות, ולכן עמדות צמודות (למשל דג ועוף) מופיעות כל אחת לחוד - איחדו ידנית במידת הצורך.");
+    }
+  }
   if (draft.tables.length === 0 && draft.foodStands.length === 0) {
     throw new Error(draft.warnings[0] ?? "לא זוהו שולחנות או עמדות בסקיצה");
   }

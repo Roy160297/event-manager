@@ -46,9 +46,9 @@ type FloorPhase = "reception" | "hall";
 //  1. runners - by skill, for the whole event;
 //  2. reception: the door waiter, then hall prep - by skill, up to the venue's
 //     numbers (piloting is manual);
-//  3. reception stands: one waiter each - stand-skilled first, anyone free if
-//     there are not enough of them - and then everyone still free clears;
-//  4. hall stands: the same;
+//  3. reception stands: always four waiters - stand-skilled first, anyone free
+//     if there are not enough of them - and then everyone still free clears;
+//  4. hall stands: one waiter per sketch stand (neighbouring stands are one);
 //     (the hall joker is picked by skill before the stands);
 //  5. hall tables: the waiters still free cover them, up to
 //     MAX_TABLES_PER_WAITER each, neighbouring tables together; table-skilled
@@ -119,7 +119,18 @@ export function planSkillAssignments(input: {
   const stands = orderedLocations.filter((l) => l.type === "food_stand");
   const tables = orderedLocations.filter((l) => l.type === "table");
 
-  // One waiter on every stand, in each phase.
+  // The reception's stands are a fixed number of waiters (no places on the
+  // sketch): stand-skilled first, anyone free if there are not enough of them.
+  let receptionStationsMissing = Math.max(0, (DUTY_QUOTAS.station ?? 0) - (dutyCounts.get("station") ?? 0));
+  while (receptionStationsMissing > 0) {
+    const person = withSkill("reception", "station")[0] ?? free("reception").sort(bySpecialisation)[0];
+    if (!person) break;
+    take(person, null, "station", "reception");
+    receptionStationsMissing -= 1;
+  }
+
+  // One waiter on every hall stand (neighbouring stands are one location, see
+  // sketchDraft).
   const staffStands = (phase: FloorPhase) => {
     for (const stand of stands.filter((l) => !staffed.has(`${phase}:${l.id}`))) {
       const person = withSkill(phase, "station")[0] ?? free(phase).sort(bySpecialisation)[0];
@@ -127,7 +138,6 @@ export function planSkillAssignments(input: {
       take(person, stand.id, "station", phase);
     }
   };
-  staffStands("reception");
   // Everyone still free in the reception clears - the number differs per event.
   for (const waiter of free("reception").sort(bySpecialisation)) take(waiter, null, "clearing", "reception");
   staffStands("hall");
@@ -153,7 +163,7 @@ export function planSkillAssignments(input: {
     assignments,
     shortages,
     unstaffed: {
-      receptionStands: stands.filter((l) => !staffed.has(`reception:${l.id}`)).length,
+      receptionStands: receptionStationsMissing,
       hallStands: stands.filter((l) => !staffed.has(`hall:${l.id}`)).length,
       tables: tables.filter((l) => !staffed.has(`hall:${l.id}`)).length,
     },

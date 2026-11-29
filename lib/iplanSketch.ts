@@ -177,11 +177,170 @@ const NOT_A_STAND = ["רחבת ריקודים", "וילון"];
 
 // Bumped whenever the way a sketch is turned into tables / stands changes, so
 // the next run applies already-seen sketches again.
-export const SKETCH_LOGIC_VERSION = 2;
+export const SKETCH_LOGIC_VERSION = 3;
+
+// A food stand as it sits in the sketch.
+export interface StandPlace {
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle: number;
+}
+
+type Point = { x: number; y: number };
+
+function corners(place: StandPlace): Point[] {
+  const cx = place.x + place.width / 2;
+  const cy = place.y + place.height / 2;
+  const angle = (place.angle * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return [
+    [-place.width / 2, -place.height / 2],
+    [place.width / 2, -place.height / 2],
+    [place.width / 2, place.height / 2],
+    [-place.width / 2, place.height / 2],
+  ].map(([dx, dy]) => ({ x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos }));
+}
+
+function pointSegmentDistance(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSq = dx * dx + dy * dy;
+  const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSq));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
+  const side = (p: Point, q: Point, r: Point) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+  return side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+}
+
+function insidePolygon(p: Point, polygon: Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i];
+    const b = polygon[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+// The empty space between two (possibly rotated) rectangles; 0 when they touch
+// or overlap.
+function rectangleGap(a: StandPlace, b: StandPlace): number {
+  const pa = corners(a);
+  const pb = corners(b);
+  if (insidePolygon(pa[0], pb) || insidePolygon(pb[0], pa)) return 0;
+  let best = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const a1 = pa[i];
+    const a2 = pa[(i + 1) % 4];
+    for (let j = 0; j < 4; j++) {
+      const b1 = pb[j];
+      const b2 = pb[(j + 1) % 4];
+      if (segmentsCross(a1, a2, b1, b2)) return 0;
+      best = Math.min(
+        best,
+        pointSegmentDistance(a1, b1, b2),
+        pointSegmentDistance(a2, b1, b2),
+        pointSegmentDistance(b1, a1, a2),
+        pointSegmentDistance(b2, a1, a2),
+      );
+    }
+  }
+  return best;
+}
+
+// Stands that sit side by side (a "דג" strip against an "עוף" strip) are
+// worked by one waiter, so every pair of neighbours becomes one location
+// ("דג + עוף"). A row of three is a pair plus a single. The same caption can
+// legitimately appear on several stands, so repeats are numbered, and only a
+// shape drawn twice in the same spot is dropped.
+export function groupStands(places: StandPlace[]): { label: string }[] {
+  const unique: StandPlace[] = [];
+  for (const place of places) {
+    const twin = unique.some(
+      (other) =>
+        other.label === place.label &&
+        Math.hypot(
+          other.x + other.width / 2 - (place.x + place.width / 2),
+          other.y + other.height / 2 - (place.y + place.height / 2),
+        ) <
+          Math.min(other.width, other.height, place.width, place.height) / 2,
+    );
+    if (!twin) unique.push(place);
+  }
+
+  const parent = unique.map((_, index) => index);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < unique.length; i++) {
+    for (let j = i + 1; j < unique.length; j++) {
+      const near = 0.5 * Math.min(unique[i].width, unique[i].height, unique[j].width, unique[j].height);
+      if (rectangleGap(unique[i], unique[j]) <= near) parent[find(i)] = find(j);
+    }
+  }
+
+  const order = new Map(unique.map((place, index) => [place, index]));
+  const components = new Map<number, StandPlace[]>();
+  unique.forEach((place, index) => {
+    const root = find(index);
+    components.set(root, [...(components.get(root) ?? []), place]);
+  });
+
+  const centre = (p: StandPlace) => ({ x: p.x + p.width / 2, y: p.y + p.height / 2 });
+  const groups: { label: string; first: number }[] = [];
+  for (const members of components.values()) {
+    const spread = (pick: (p: Point) => number) => {
+      const values = members.map((m) => pick(centre(m)));
+      return Math.max(...values) - Math.min(...values);
+    };
+    const alongY = spread((p) => p.y) >= spread((p) => p.x);
+    const ordered = [...members].sort((a, b) =>
+      alongY
+        ? centre(a).y - centre(b).y || centre(a).x - centre(b).x
+        : centre(a).x - centre(b).x || centre(a).y - centre(b).y,
+    );
+    for (let i = 0; i < ordered.length; i += 2) {
+      const pair = ordered.slice(i, i + 2);
+      groups.push({ label: pair.map((p) => p.label).join(" + "), first: Math.min(...pair.map((p) => order.get(p)!)) });
+    }
+  }
+
+  // Same order as the shapes come in the sketch, so a re-sync keeps its labels.
+  groups.sort((a, b) => a.first - b.first);
+  const seen = new Map<string, number>();
+  return groups.map((group) => {
+    const count = (seen.get(group.label) ?? 0) + 1;
+    seen.set(group.label, count);
+    return { label: count > 1 ? `${group.label} (${count})` : group.label };
+  });
+}
+
+function standPlaces(shapes: SketchShape[]): StandPlace[] {
+  return shapes
+    .filter(
+      (shape) =>
+        !shape.seatable &&
+        shape.shape_text &&
+        !NOT_A_STAND.some((word) => shape.shape_text.includes(word) || shape.name.includes(word)),
+    )
+    .map((shape) => ({
+      label: shape.shape_text,
+      x: shape.x,
+      y: shape.y,
+      width: shape.width,
+      height: shape.height,
+      angle: shape.rotate_angle,
+    }));
+}
 
 // The table / food-stand list the staffing page works with (the same shape the
 // PDF import produces): every seatable shape is a table, and any other shape
-// with a caption of its own ("בשר כפול", "סלטים") is a food stand.
+// with a caption of its own ("בשר כפול", "סלטים") is a food stand - neighbouring
+// stands being one (see groupStands).
 export function sketchDraft(sketch: ParsedSketch): SketchDraft {
   const tables = sketch.shapes
     .filter((shape) => shape.seatable && shape.table)
@@ -192,44 +351,62 @@ export function sketchDraft(sketch: ParsedSketch): SketchDraft {
     }))
     .sort((a, b) => Number(a.label) - Number(b.label));
 
-  const seen = new Set<string>();
-  const foodStands: { label: string }[] = [];
-  for (const shape of sketch.shapes) {
-    if (shape.seatable || !shape.shape_text || NOT_A_STAND.some((word) => shape.shape_text.includes(word) || shape.name.includes(word))) continue;
-    if (seen.has(shape.shape_text)) continue;
-    seen.add(shape.shape_text);
-    foodStands.push({ label: shape.shape_text });
-  }
-  return { tables, foodStands };
+  return { tables, foodStands: groupStands(standPlaces(sketch.shapes)) };
+}
+
+const STAND_GEOMETRY_ATTRIBUTE = "data-stand";
+
+function standGeometryOf(attributes: string): Omit<StandPlace, "label"> | null {
+  const raw = attributes.match(new RegExp(`${STAND_GEOMETRY_ATTRIBUTE}="([^"]*)"`))?.[1];
+  const [x, y, width, height, angle] = (raw ?? "").split(",").map(Number);
+  return [x, y, width, height, angle].every(Number.isFinite) ? { x, y, width, height, angle } : null;
+}
+
+// Drawings made before stands carried their position cannot tell which stands
+// are neighbours.
+export function svgHasStandGeometry(svg: string): boolean {
+  return svg.includes(`${STAND_GEOMETRY_ATTRIBUTE}="`);
 }
 
 // The same list read back from a sketch drawing this module produced earlier
 // (the SVG kept on the event), for rebuilding the tables / stands without going
 // to iPlan again. Every table is drawn as its number followed by its
-// "seated/seats" caption; any other caption is a food stand.
+// "seated/seats" caption; any other caption is a food stand, drawn with its
+// position so neighbours can be told apart.
 export function sketchDraftFromSvg(svg: string): SketchDraft {
   const unescape = (value: string) =>
     value.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  const texts = [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map((match) => unescape(match[1]).trim()).filter(Boolean);
+  const texts = [...svg.matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)]
+    .map((match) => ({ attributes: match[1], text: unescape(match[2]).trim() }))
+    .filter((item) => item.text);
   const occupancy = /^(\d+)(?:\+(\d+))?\/(\d+)$/;
 
   const tables: SketchDraft["tables"] = [];
-  const foodStands: SketchDraft["foodStands"] = [];
-  const seen = new Set<string>();
+  const places: StandPlace[] = [];
+  const unplaced: { label: string }[] = [];
+  const seenUnplaced = new Set<string>();
   for (let i = 0; i < texts.length; i++) {
-    const text = texts[i];
-    const next = texts[i + 1]?.match(occupancy);
+    const { attributes, text } = texts[i];
+    const next = texts[i + 1]?.text.match(occupancy);
     if (/^\d{1,3}$/.test(text) && next) {
       tables.push({ label: text, capacity: Number(next[3]), seated: Number(next[1]) + Number(next[2] ?? 0) });
       i += 1;
       continue;
     }
     if (occupancy.test(text) || /^\d+$/.test(text)) continue;
-    if (NOT_A_STAND.some((word) => text.includes(word)) || seen.has(text)) continue;
-    seen.add(text);
-    foodStands.push({ label: text });
+    if (NOT_A_STAND.some((word) => text.includes(word))) continue;
+    const geometry = standGeometryOf(attributes);
+    if (geometry) {
+      places.push({ label: text, ...geometry });
+    } else if (!seenUnplaced.has(text)) {
+      seenUnplaced.add(text);
+      unplaced.push({ label: text });
+    }
   }
-  return { tables: tables.sort((a, b) => Number(a.label) - Number(b.label)), foodStands };
+  return {
+    tables: tables.sort((a, b) => Number(a.label) - Number(b.label)),
+    foodStands: [...groupStands(places), ...unplaced],
+  };
 }
 
 export function seatedTotal(draft: SketchDraft): number {
@@ -339,7 +516,10 @@ function shapeSvg(shape: SketchShape, assets: SketchAssets | null): { body: stri
     const fit = (Math.max(shape.width, shape.height) * 0.9) / Math.max(main.length, 1) * 1.5;
     const size = Math.max(24, Math.min(tableLike ? 64 : 56, shape.height * 0.5, fit));
     const upper = sub ? cy - size * 0.28 : cy;
-    text = `<text x="${round(cx)}" y="${round(upper)}" font-size="${round(size)}" text-anchor="middle" dominant-baseline="central" fill="${color}" font-weight="${tableLike ? 700 : 600}">${escapeXml(main)}</text>`;
+    const place = tableLike
+      ? ""
+      : ` ${STAND_GEOMETRY_ATTRIBUTE}="${round(shape.x)},${round(shape.y)},${round(shape.width)},${round(shape.height)},${round(shape.rotate_angle)}"`;
+    text = `<text${place} x="${round(cx)}" y="${round(upper)}" font-size="${round(size)}" text-anchor="middle" dominant-baseline="central" fill="${color}" font-weight="${tableLike ? 700 : 600}">${escapeXml(main)}</text>`;
     if (sub) {
       text += `<text x="${round(cx)}" y="${round(cy + size * 0.55)}" font-size="${round(size * 0.62)}" text-anchor="middle" dominant-baseline="central" fill="${color}">${escapeXml(sub)}</text>`;
     }

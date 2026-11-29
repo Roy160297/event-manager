@@ -36,7 +36,7 @@ export function AutoAssignBar({
         );
       }
       const { receptionStands, hallStands, tables } = result.unstaffed;
-      if (receptionStands > 0) parts.push(`${receptionStands} עמדות בקבלת הפנים נשארו ללא מלצר.`);
+      if (receptionStands > 0) parts.push(`חסרים ${receptionStands} מלצרים לעמדות בקבלת הפנים.`);
       if (hallStands > 0) parts.push(`${hallStands} עמדות באולם נשארו ללא מלצר.`);
       if (tables > 0) parts.push(`${tables} שולחנות נשארו ללא מלצר.`);
       setNotice(parts.join(" "));
@@ -70,7 +70,7 @@ export function AutoAssignBar({
           <h2 className="text-sm font-medium">שיבוץ לפי כישורים</h2>
           <p className="text-xs text-foreground/60">
             כל האירוע: ראנרים {DUTY_QUOTAS.runner}, מלצרית משפחה, מארחת ובריסטה לפי הקובץ. קבלת הפנים: מלצר דלת{" "}
-            {DUTY_QUOTAS.door}, הכנת אולם {DUTY_QUOTAS.hall_prep}, מלצר בכל עמדה וכל השאר פינויים. האולם: ג&apos;וקר {DUTY_QUOTAS.joker}, מלצר בכל עמדה, והשאר מכסים את
+            {DUTY_QUOTAS.door}, הכנת אולם {DUTY_QUOTAS.hall_prep}, {DUTY_QUOTAS.station} עמדות וכל השאר פינויים. האולם: ג&apos;וקר {DUTY_QUOTAS.joker}, מלצר לכל עמדה (צמד עמדות צמודות הוא עמדה אחת), והשאר מכסים את
             השולחנות (עד {MAX_TABLES_PER_WAITER} לכל אחד). משלים רק את מה שעדיין לא שובץ.
           </p>
         </div>
