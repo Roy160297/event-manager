@@ -170,6 +170,29 @@ describe("neighbouring stands share a waiter", () => {
     expect(sketchDraftFromSvg(renderSketchSvg(parseSketchHtml(both)))).toEqual(draft);
   });
 
+  it("lists a stand with no caption as a nameless stand, and nothing else without one", () => {
+    const unnamed = (x: number, name: string) =>
+      shapeAttr({ x, y: 6000, rotate_angle: 0, height: 40, width: 300, seatable: false, shape_text: "", z_index: 1, id: `u${x}`, name });
+    const tableAt = (num: number, x: number, y: number) =>
+      shapeAttr({
+        x, y, rotate_angle: 0, height: 200, width: 200, seatable: true, shape_text: "", z_index: 1, id: `t${num}`, name: "שולחן עגול",
+        table: { id: num, num, optioned: false, seats_count: 9, seated_total_guests_count: 0, seated_optioned_guests_count: 0 },
+      });
+    const reception = [
+      tableAt(1, 1000, 1000), tableAt(2, 1500, 1000), tableAt(3, 1000, 1500), tableAt(4, 1500, 1500),
+      shapeAttr({ x: 6000, y: 6000, rotate_angle: 0, height: 40, width: 300, seatable: false, shape_text: "בשר נא וטאקו", z_index: 1, id: "a", name: "דלפק עץ" }),
+      unnamed(6300, "דלפק עץ"), // same kind as a captioned stand
+      shapeAttr({ x: 6600, y: 6000, rotate_angle: 0, height: 40, width: 300, seatable: false, shape_text: "דגים נאים", z_index: 1, id: "b", name: "דלפק עץ" }),
+      unnamed(7000, "מזנון קטן"), // a buffet table
+      unnamed(7400, "עמדת DJ"), // not a stand
+    ].join("\n");
+    const sketch = parseSketchHtml(reception);
+    const draft = sketchDraft(sketch);
+    expect(draft.foodStands.map((s) => s.label)).toEqual(["בשר נא וטאקו", "עמדה ללא שם", "דגים נאים", "עמדה ללא שם (2)"]);
+    expect(draft.foodStands.every((s) => s.area === "reception")).toBe(true);
+    expect(sketchDraftFromSvg(renderSketchSvg(sketch))).toEqual(draft);
+  });
+
   it("tells the usual reception stands by name when no position is known", () => {
     const old = '<svg><text x="1" y="1">דגים נאים</text><text x="2" y="2">מזרח תיכון</text><text x="3" y="3">סלטים</text></svg>';
     expect(sketchDraftFromSvg(old).foodStands).toEqual([

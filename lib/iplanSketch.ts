@@ -366,16 +366,33 @@ function numberRepeats(stands: SketchDraft["foodStands"]): SketchDraft["foodStan
   });
 }
 
+export const UNNAMED_STAND = "עמדה ללא שם";
+
+// A stand the sketch gives no caption is still a stand: a buffet table ("מזנון"),
+// or any shape of the same kind as a captioned stand.
+function isUnnamedStand(shape: SketchShape, standKinds: Set<string>): boolean {
+  if (shape.seatable || shape.shape_text) return false;
+  if (NOT_A_STAND.some((word) => shape.name.includes(word))) return false;
+  return shape.name.includes("מזנון") || (shape.name !== "" && standKinds.has(shape.name));
+}
+
+const isNamedStand = (shape: SketchShape) =>
+  !shape.seatable &&
+  shape.shape_text !== "" &&
+  !NOT_A_STAND.some((word) => shape.shape_text.includes(word) || shape.name.includes(word));
+
+// The shapes that are stands without a caption.
+function unnamedStands(shapes: SketchShape[]): Set<SketchShape> {
+  const standKinds = new Set(shapes.filter(isNamedStand).map((shape) => shape.name));
+  return new Set(shapes.filter((shape) => isUnnamedStand(shape, standKinds)));
+}
+
 function standPlaces(shapes: SketchShape[]): StandPlace[] {
+  const unnamed = unnamedStands(shapes);
   return shapes
-    .filter(
-      (shape) =>
-        !shape.seatable &&
-        shape.shape_text &&
-        !NOT_A_STAND.some((word) => shape.shape_text.includes(word) || shape.name.includes(word)),
-    )
+    .filter((shape) => isNamedStand(shape) || unnamed.has(shape))
     .map((shape) => ({
-      label: shape.shape_text,
+      label: shape.shape_text || UNNAMED_STAND,
       x: shape.x,
       y: shape.y,
       width: shape.width,
@@ -530,7 +547,7 @@ function captionOf(shape: SketchShape): { main: string; sub: string } {
   return { main: shape.shape_text, sub: "" };
 }
 
-function shapeSvg(shape: SketchShape, assets: SketchAssets | null): { body: string; text: string } {
+function shapeSvg(shape: SketchShape, assets: SketchAssets | null, unnamedStand: boolean): { body: string; text: string } {
   const cx = shape.x + shape.width / 2;
   const cy = shape.y + shape.height / 2;
   const transform = shape.rotate_angle ? ` transform="rotate(${round(shape.rotate_angle)} ${round(cx)} ${round(cy)})"` : "";
@@ -561,6 +578,10 @@ function shapeSvg(shape: SketchShape, assets: SketchAssets | null): { body: stri
 
   const { main, sub } = captionOf(shape);
   let text = "";
+  if (unnamedStand) {
+    // Not shown: it only lets the drawing be read back as a stand.
+    text = `<text ${STAND_GEOMETRY_ATTRIBUTE}="${round(shape.x)},${round(shape.y)},${round(shape.width)},${round(shape.height)},${round(shape.rotate_angle)}" x="${round(cx)}" y="${round(cy)}" font-size="1" fill="none">${UNNAMED_STAND}</text>`;
+  }
   if (main) {
     const color = escapeXml(shape.text_color ?? "#000000");
     const tableLike = shape.seatable;
@@ -598,7 +619,8 @@ export function renderSketchSvg(sketch: ParsedSketch, assets: SketchAssets | nul
     maxX = 1000;
     maxY = 600;
   }
-  const drawn = shapes.map((shape) => shapeSvg(shape, assets));
+  const unnamed = unnamedStands(shapes);
+  const drawn = shapes.map((shape) => shapeSvg(shape, assets, unnamed.has(shape)));
   const x = round(minX - margin);
   const y = round(minY - margin);
   const w = round(maxX - minX + margin * 2);
