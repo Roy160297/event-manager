@@ -115,7 +115,7 @@ describe("neighbouring stands share a waiter", () => {
   const hall = [
     stand("דג", 200, 100),
     stand("עוף", 200, 260),
-    stand("בשר כבול", 700, 50, 300, 40),
+    stand("בשר כפול", 700, 50, 300, 40),
     stand("סלטים", 1200, 50, 300, 40),
     stand("בשר", 3000, 500, 40, 160),
     stand("עוף", 3000, 660, 40, 160),
@@ -124,7 +124,7 @@ describe("neighbouring stands share a waiter", () => {
 
   it("makes one stand of every touching pair, and leaves distant stands alone", () => {
     const labels = sketchDraft(parseSketchHtml(hall)).foodStands.map((s) => s.label);
-    expect(labels).toEqual(["דג + עוף", "בשר כבול", "סלטים", "בשר + עוף", "דג"]);
+    expect(labels).toEqual(["דג + עוף", "בשר כפול", "סלטים", "בשר + עוף", "דג"]);
   });
 
   it("keeps same-named stands apart when they are different stands", () => {
