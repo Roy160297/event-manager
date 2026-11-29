@@ -6,6 +6,8 @@ export type TaskStatus = "open" | "done";
 export type TaskPriority = "low" | "normal" | "high";
 export type RsvpStatus = "pending" | "confirmed" | "declined";
 export type LocationType = "table" | "food_stand";
+// Where a table / stand is worked: the reception area or the hall.
+export type LocationArea = "reception" | "hall";
 export type WaiterRole = "waiter" | "runner";
 // Event duties for staff who are not waiters - not part of the skills grid.
 export type StaffDuty = "hostess" | "barista";
@@ -240,6 +242,7 @@ export interface LocationRow {
   location_type: LocationType;
   label: string;
   capacity: number;
+  area: LocationArea;
 }
 
 export interface WaiterAssignmentRow {

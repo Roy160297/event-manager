@@ -12,7 +12,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export async function syncLocationsFromSketch(
   supabase: SupabaseClient,
   eventId: string,
-  draft: { tables: { label: string; capacity: number }[]; foodStands: { label: string }[] },
+  draft: { tables: { label: string; capacity: number }[]; foodStands: { label: string; area?: "reception" | "hall" }[] },
 ): Promise<{ added: number; updated: number; removed: number }> {
   const [{ data: existingLocations }, { data: assignments }] = await Promise.all([
     supabase.from("locations").select("id, label, location_type, capacity").eq("event_id", eventId),
@@ -22,15 +22,15 @@ export async function syncLocationsFromSketch(
   const assignedLocationIds = new Set((assignments ?? []).map((a) => a.location_id).filter((id): id is string => !!id));
   const existingByKey = new Map((existingLocations ?? []).map((loc) => [`${loc.location_type}:${loc.label}`, loc]));
 
-  const draftEntries: { location_type: "table" | "food_stand"; label: string; capacity: number }[] = [
-    ...draft.tables.filter((t) => t.label.trim()).map((t) => ({ location_type: "table" as const, label: t.label.trim(), capacity: t.capacity })),
-    ...draft.foodStands.filter((f) => f.label.trim()).map((f) => ({ location_type: "food_stand" as const, label: f.label.trim(), capacity: 0 })),
+  const draftEntries: { location_type: "table" | "food_stand"; label: string; capacity: number; area: "reception" | "hall" }[] = [
+    ...draft.tables.filter((t) => t.label.trim()).map((t) => ({ location_type: "table" as const, label: t.label.trim(), capacity: t.capacity, area: "hall" as const })),
+    ...draft.foodStands.filter((f) => f.label.trim()).map((f) => ({ location_type: "food_stand" as const, label: f.label.trim(), capacity: 0, area: f.area ?? ("hall" as const) })),
   ];
   const draftKeys = new Set(draftEntries.map((e) => `${e.location_type}:${e.label}`));
 
   const toInsert = draftEntries
     .filter((e) => !existingByKey.has(`${e.location_type}:${e.label}`))
-    .map((e) => ({ event_id: eventId, location_type: e.location_type, label: e.label, capacity: e.capacity }));
+    .map((e) => ({ event_id: eventId, location_type: e.location_type, label: e.label, capacity: e.capacity, area: e.area }));
 
   const toUpdate = draftEntries.filter((e) => {
     const existing = existingByKey.get(`${e.location_type}:${e.label}`);

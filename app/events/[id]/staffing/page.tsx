@@ -298,6 +298,17 @@ export default async function StaffingPage({ params }: { params: Promise<{ id: s
                   ))}
                 </select>
               </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>אזור (לעמדות)</span>
+                <select
+                  name="area"
+                  defaultValue={location.area}
+                  className="rounded-md border border-border-classic bg-surface px-3 py-2"
+                >
+                  <option value="reception">{PHASE_LABELS.reception}</option>
+                  <option value="hall">{PHASE_LABELS.hall}</option>
+                </select>
+              </label>
               <label className="flex flex-1 flex-col gap-1 text-sm">
                 <span>שם</span>
                 <input
@@ -346,6 +357,9 @@ export default async function StaffingPage({ params }: { params: Promise<{ id: s
     });
   }
 
+  const receptionLocations = (locations ?? []).filter((l) => l.location_type === "food_stand" && l.area === "reception");
+  const hallLocations = (locations ?? []).filter((l) => !(l.location_type === "food_stand" && l.area === "reception"));
+
   return (
     <div className="flex flex-col gap-6">
       <TableSketchPhoto
@@ -381,6 +395,17 @@ export default async function StaffingPage({ params }: { params: Promise<{ id: s
                       {LOCATION_TYPE_LABELS[type]}
                     </option>
                   ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>אזור (לעמדות)</span>
+                <select
+                  name="area"
+                  defaultValue="hall"
+                  className="rounded-md border border-border-classic bg-surface px-3 py-2"
+                >
+                  <option value="reception">{PHASE_LABELS.reception}</option>
+                  <option value="hall">{PHASE_LABELS.hall}</option>
                 </select>
               </label>
               <label className="flex flex-1 flex-col gap-1 text-sm">
@@ -433,6 +458,11 @@ export default async function StaffingPage({ params }: { params: Promise<{ id: s
         <div className="flex flex-col gap-3 rounded-lg border border-border-classic bg-surface p-4">
           {renderDutyRows(PHASE_DUTIES.reception)}
         </div>
+        {receptionLocations.length > 0 ? (
+          <StaffingLocationList items={buildLocationItems(receptionLocations, "reception", true)} />
+        ) : (
+          <p className="text-sm text-foreground/60">אין עמדות בקבלת הפנים. ייבאו מהסקיצה או הוסיפו ידנית (אזור: קבלת הפנים).</p>
+        )}
       </section>
 
       <section className="flex flex-col gap-3">
@@ -442,10 +472,10 @@ export default async function StaffingPage({ params }: { params: Promise<{ id: s
             {renderDutyRows(PHASE_DUTIES.hall)}
           </div>
         )}
-        {!locations || locations.length === 0 ? (
-          <p className="text-foreground/60">עדיין לא הוגדרו שולחנות או עמדות אוכל.</p>
+        {hallLocations.length === 0 ? (
+          <p className="text-foreground/60">עדיין לא הוגדרו שולחנות או עמדות אוכל באולם.</p>
         ) : (
-          <StaffingLocationList items={buildLocationItems(locations, "hall", true)} />
+          <StaffingLocationList items={buildLocationItems(hallLocations, "hall", true)} />
         )}
       </section>
     </div>

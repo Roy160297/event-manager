@@ -7,8 +7,8 @@ const waiter = (id: string, skills: PlanWaiter["skills"] = [], shiftRole: string
   skills,
   shiftRole,
 });
-const table = (label: string): PlanLocation => ({ id: `T${label}`, type: "table", label });
-const stand = (label: string): PlanLocation => ({ id: `S${label}`, type: "food_stand", label });
+const table = (label: string): PlanLocation => ({ id: `T${label}`, type: "table", label, area: "hall" });
+const stand = (label: string, area: PlanLocation["area"] = "hall"): PlanLocation => ({ id: `S${label}`, type: "food_stand", label, area });
 
 const rolesOf = (plan: ReturnType<typeof planSkillAssignments>, id: string) =>
   plan.assignments.filter((a) => a.waiterId === id).map((a) => `${a.phase}:${a.role}${a.locationId ? `@${a.locationId}` : ""}`);
@@ -71,7 +71,7 @@ describe("planSkillAssignments", () => {
     expect(rolesOf(plan, "fam")).toEqual(["event:family_waiter"]);
     expect(rolesOf(plan, "host")).toEqual(["event:hostess"]);
     expect(rolesOf(plan, "bar")).toEqual(["event:barista"]);
-    expect(rolesOf(plan, "dis")).toEqual(["reception:station", "hall:station@SA"]);
+    expect(rolesOf(plan, "dis")).toEqual(["reception:clearing", "hall:station@SA"]);
   });
 
   it("lets the door waiter take a stand or tables after the reception, but a runner stays a runner", () => {
@@ -85,33 +85,28 @@ describe("planSkillAssignments", () => {
     expect(rolesOf(plan, "r2")).toEqual(["event:runner"]);
   });
 
-  it("always staffs four reception stands, and one waiter on every hall stand, even if nobody has the stand skill", () => {
+  it("staffs each stand in its own area only, one waiter each, even if nobody has the stand skill", () => {
     const plan = planSkillAssignments({
       waiters: [waiter("s1", ["station"]), waiter("a"), waiter("b"), waiter("c"), waiter("d")],
-      locations: [stand("1"), stand("2"), stand("3")],
+      locations: [stand("R1", "reception"), stand("R2", "reception"), stand("H1"), stand("H2")],
       existing: [],
     });
-    const receptionStands = plan.assignments.filter((a) => a.role === "station" && a.phase === "reception");
-    expect(receptionStands).toHaveLength(4);
-    expect(receptionStands.every((a) => a.locationId === null)).toBe(true);
-    expect(receptionStands.some((a) => a.waiterId === "s1")).toBe(true);
-    expect(plan.assignments.filter((a) => a.role === "station" && a.phase === "hall")).toHaveLength(3);
+    const at = (phase: string) => plan.assignments.filter((a) => a.role === "station" && a.phase === phase);
+    expect(at("reception").map((a) => a.locationId).sort()).toEqual(["SR1", "SR2"]);
+    expect(at("hall").map((a) => a.locationId).sort()).toEqual(["SH1", "SH2"]);
+    expect(at("reception").some((a) => a.waiterId === "s1")).toBe(true);
     expect(plan.unstaffed).toEqual({ receptionStands: 0, hallStands: 0, tables: 0 });
   });
 
-  it("reports reception stands nobody was left for, and counts the ones already staffed", () => {
-    const short = planSkillAssignments({ waiters: [waiter("a"), waiter("b")], locations: [], existing: [] });
-    expect(short.unstaffed.receptionStands).toBe(2);
-    const topUp = planSkillAssignments({
-      waiters: [waiter("a"), waiter("b"), waiter("c")],
-      locations: [],
-      existing: [
-        { waiterId: "x", locationId: null, role: "station", phase: "reception" },
-        { waiterId: "y", locationId: null, role: "station", phase: "reception" },
-      ],
+  it("reports stands nobody was left for, by area", () => {
+    const plan = planSkillAssignments({
+      waiters: [waiter("a"), waiter("b")],
+      locations: [stand("R1", "reception"), stand("R2", "reception"), stand("R3", "reception"), stand("H1")],
+      existing: [],
     });
-    expect(topUp.assignments.filter((a) => a.role === "station")).toHaveLength(2);
-    expect(topUp.unstaffed.receptionStands).toBe(0);
+    // two waiters take two reception stands; both are free again in the hall
+    expect(plan.unstaffed.receptionStands).toBe(1);
+    expect(plan.unstaffed.hallStands).toBe(0);
   });
 
   it("covers the hall tables with the waiters not on stands, two tables at most each, neighbours together", () => {
@@ -175,11 +170,11 @@ describe("planSkillAssignments", () => {
 
   it("sends everyone left in the reception to clearing, and they are still free for the hall", () => {
     const plan = planSkillAssignments({
-      waiters: [waiter("d", ["door"]), ...["a", "b", "c", "e", "f", "g"].map((id) => waiter(id))],
-      locations: [stand("S"), table("1"), table("2")],
+      waiters: [waiter("d", ["door"]), waiter("a"), waiter("b"), waiter("c")],
+      locations: [stand("S", "reception"), stand("H"), table("1"), table("2")],
       existing: [],
     });
-    // door -> d; four stands; the other two clear
+    // door -> d; the reception stand -> one of a/b/c; the other two clear
     expect(plan.assignments.filter((x) => x.role === "clearing" && x.phase === "reception")).toHaveLength(2);
     expect(plan.assignments.filter((x) => x.role === "clearing").every((x) => x.locationId === null)).toBe(true);
     // clearing in the reception does not use up anyone in the hall

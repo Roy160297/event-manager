@@ -9,7 +9,12 @@ import { sketchDraftFromSvg, svgHasStandGeometry } from "@/lib/iplanSketch";
 import { syncLocationsFromSketch } from "@/lib/sketchSync";
 import { planSkillAssignments } from "@/lib/waiterAutoAssign";
 import { EVENT_DUTIES, dutyPhase } from "@/lib/waiterDuties";
-import type { EventDuty, EventPhase, LocationRow, LocationType, WaiterSkill } from "@/lib/types";
+import type { EventDuty, EventPhase, LocationArea, LocationRow, LocationType, WaiterSkill } from "@/lib/types";
+
+// Tables are always worked in the hall; a stand is in the reception or the hall.
+function areaOf(formData: FormData, locationType: LocationType): LocationArea {
+  return locationType === "food_stand" && formData.get("area") === "reception" ? "reception" : "hall";
+}
 
 export async function createLocation(eventId: string, formData: FormData) {
   const supabase = await createClient();
@@ -17,12 +22,13 @@ export async function createLocation(eventId: string, formData: FormData) {
   const locationType = String(formData.get("location_type") ?? "table") as LocationType;
   const label = String(formData.get("label") ?? "").trim();
   const capacity = Number(formData.get("capacity") ?? 0) || 0;
+  const area = areaOf(formData, locationType);
 
   if (!label) throw new Error("שם השולחן/העמדה הוא שדה חובה");
 
   const { error } = await supabase
     .from("locations")
-    .insert({ event_id: eventId, location_type: locationType, label, capacity });
+    .insert({ event_id: eventId, location_type: locationType, label, capacity, area });
 
   if (error) throw new Error(error.message);
   revalidatePath(`/events/${eventId}/staffing`);
@@ -147,12 +153,13 @@ export async function updateLocation(eventId: string, locationId: string, formDa
   const locationType = String(formData.get("location_type") ?? "table") as LocationType;
   const label = String(formData.get("label") ?? "").trim();
   const capacity = Number(formData.get("capacity") ?? 0) || 0;
+  const area = areaOf(formData, locationType);
 
   if (!label) throw new Error("שם השולחן/העמדה הוא שדה חובה");
 
   const { error } = await supabase
     .from("locations")
-    .update({ location_type: locationType, label, capacity })
+    .update({ location_type: locationType, label, capacity, area })
     .eq("id", locationId);
 
   if (error) throw new Error(error.message);
@@ -342,7 +349,7 @@ export async function autoAssignBySkills(eventId: string): Promise<AutoAssignRes
       supabase.from("event_waiters").select("waiter_id, shift_role").eq("event_id", eventId),
       supabase.from("waiters").select("id, name"),
       supabase.from("waiter_skills").select("waiter_id, skill"),
-      supabase.from("locations").select("id, location_type, label").eq("event_id", eventId).returns<LocationRow[]>(),
+      supabase.from("locations").select("id, location_type, label, area").eq("event_id", eventId).returns<LocationRow[]>(),
       supabase.from("waiter_assignments").select("waiter_id, location_id, role, phase").eq("event_id", eventId),
     ]);
 
@@ -367,6 +374,7 @@ export async function autoAssignBySkills(eventId: string): Promise<AutoAssignRes
       id: location.id,
       type: location.location_type,
       label: location.label,
+      area: location.area as LocationArea,
     })),
     existing: (existing ?? []).map((row) => ({
       waiterId: row.waiter_id as string,
@@ -432,7 +440,7 @@ export async function reimportLocationsFromSketch(
     const svg = await file.text();
     draft = { ...sketchDraftFromSvg(svg), warnings: [] };
     if (draft.foodStands.length > 0 && !svgHasStandGeometry(svg)) {
-      draft.warnings.push("הסקיצה נשמרה לפני שעמדות נשמרו עם מיקומן, ולכן לא זוהו עמדות צמודות. הריצו סנכרון מ-iPlan מחדש כדי לאחד אותן.");
+      draft.warnings.push("הסקיצה נשמרה לפני שעמדות נשמרו עם מיקומן, ולכן לא זוהו עמדות צמודות ועמדות קבלת הפנים. הריצו סנכרון מ-iPlan מחדש, או העבירו עמדות לקבלת הפנים ידנית.");
     }
   } else {
     draft = parseTableSketchDraft(await extractPdfText(Buffer.from(await file.arrayBuffer())));

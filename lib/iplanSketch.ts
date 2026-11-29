@@ -43,7 +43,8 @@ export interface ParsedSketch {
 
 export interface SketchDraft {
   tables: { label: string; capacity: number; seated: number }[];
-  foodStands: { label: string }[];
+  // Where the stand is worked: the reception area or the hall.
+  foodStands: { label: string; area: "reception" | "hall" }[];
 }
 
 const ASSET_HOST = "iplan-uuc-production.s3.amazonaws.com";
@@ -177,7 +178,7 @@ const NOT_A_STAND = ["רחבת ריקודים", "וילון"];
 
 // Bumped whenever the way a sketch is turned into tables / stands changes, so
 // the next run applies already-seen sketches again.
-export const SKETCH_LOGIC_VERSION = 3;
+export const SKETCH_LOGIC_VERSION = 4;
 
 // A food stand as it sits in the sketch.
 export interface StandPlace {
@@ -255,11 +256,11 @@ function rectangleGap(a: StandPlace, b: StandPlace): number {
 }
 
 // Stands that sit side by side (a "דג" strip against an "עוף" strip) are
-// worked by one waiter, so every pair of neighbours becomes one location
-// ("דג + עוף"). A row of three is a pair plus a single. The same caption can
-// legitimately appear on several stands, so repeats are numbered, and only a
-// shape drawn twice in the same spot is dropped.
-export function groupStands(places: StandPlace[]): { label: string }[] {
+// worked by one waiter, so every pair of neighbours becomes one stand
+// ("דג + עוף"). A row of three is a pair plus a single. Only a shape drawn
+// twice in the same spot is dropped - the same caption on two different stands
+// is two stands. Without `pair`, each stand stays on its own.
+function groupStands(places: StandPlace[], pair: boolean): string[] {
   const unique: StandPlace[] = [];
   for (const place of places) {
     const twin = unique.some(
@@ -273,6 +274,7 @@ export function groupStands(places: StandPlace[]): { label: string }[] {
     );
     if (!twin) unique.push(place);
   }
+  if (!pair) return unique.map((place) => place.label);
 
   const parent = unique.map((_, index) => index);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
@@ -304,18 +306,55 @@ export function groupStands(places: StandPlace[]): { label: string }[] {
         : centre(a).x - centre(b).x || centre(a).y - centre(b).y,
     );
     for (let i = 0; i < ordered.length; i += 2) {
-      const pair = ordered.slice(i, i + 2);
-      groups.push({ label: pair.map((p) => p.label).join(" + "), first: Math.min(...pair.map((p) => order.get(p)!)) });
+      const group = ordered.slice(i, i + 2);
+      groups.push({ label: group.map((p) => p.label).join(" + "), first: Math.min(...group.map((p) => order.get(p)!)) });
     }
   }
-
   // Same order as the shapes come in the sketch, so a re-sync keeps its labels.
-  groups.sort((a, b) => a.first - b.first);
+  return groups.sort((a, b) => a.first - b.first).map((group) => group.label);
+}
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+// The sketch holds the reception area as well as the hall, and the reception
+// has its own stands (each worked by its own waiter). The hall is where the
+// numbered tables are, so a stand well outside the tables' footprint is a
+// reception stand. Without tables there is nothing to tell them apart by.
+function isReceptionStand(place: StandPlace, tables: Box[]): boolean {
+  if (tables.length === 0) return false;
+  const minX = Math.min(...tables.map((t) => t.x));
+  const maxX = Math.max(...tables.map((t) => t.x + t.width));
+  const minY = Math.min(...tables.map((t) => t.y));
+  const maxY = Math.max(...tables.map((t) => t.y + t.height));
+  const margin = 0.3 * Math.min(maxX - minX, maxY - minY);
+  const cx = place.x + place.width / 2;
+  const cy = place.y + place.height / 2;
+  return cx < minX - margin || cx > maxX + margin || cy < minY - margin || cy > maxY + margin;
+}
+
+// Reception stands first, then the hall's (pairs merged). The same name can
+// come up twice, and a location is found by its name, so repeats are numbered.
+function buildStands(places: StandPlace[], tables: Box[]): SketchDraft["foodStands"] {
+  const reception = places.filter((place) => isReceptionStand(place, tables));
+  const hall = places.filter((place) => !reception.includes(place));
+  const stands: SketchDraft["foodStands"] = [
+    ...groupStands(reception, false).map((label) => ({ label, area: "reception" as const })),
+    ...groupStands(hall, true).map((label) => ({ label, area: "hall" as const })),
+  ];
+  return numberRepeats(stands);
+}
+
+function numberRepeats(stands: SketchDraft["foodStands"]): SketchDraft["foodStands"] {
   const seen = new Map<string, number>();
-  return groups.map((group) => {
-    const count = (seen.get(group.label) ?? 0) + 1;
-    seen.set(group.label, count);
-    return { label: count > 1 ? `${group.label} (${count})` : group.label };
+  return stands.map((stand) => {
+    const count = (seen.get(stand.label) ?? 0) + 1;
+    seen.set(stand.label, count);
+    return count > 1 ? { ...stand, label: `${stand.label} (${count})` } : stand;
   });
 }
 
@@ -340,10 +379,10 @@ function standPlaces(shapes: SketchShape[]): StandPlace[] {
 // The table / food-stand list the staffing page works with (the same shape the
 // PDF import produces): every seatable shape is a table, and any other shape
 // with a caption of its own ("בשר כפול", "סלטים") is a food stand - neighbouring
-// stands being one (see groupStands).
+// hall stands being one (see groupStands).
 export function sketchDraft(sketch: ParsedSketch): SketchDraft {
-  const tables = sketch.shapes
-    .filter((shape) => shape.seatable && shape.table)
+  const seatable = sketch.shapes.filter((shape) => shape.seatable && shape.table);
+  const tables = seatable
     .map((shape) => ({
       label: String(shape.table!.num),
       capacity: shape.table!.seats_count,
@@ -351,19 +390,20 @@ export function sketchDraft(sketch: ParsedSketch): SketchDraft {
     }))
     .sort((a, b) => Number(a.label) - Number(b.label));
 
-  return { tables, foodStands: groupStands(standPlaces(sketch.shapes)) };
+  return { tables, foodStands: buildStands(standPlaces(sketch.shapes), seatable) };
 }
 
 const STAND_GEOMETRY_ATTRIBUTE = "data-stand";
+const TABLE_GEOMETRY_ATTRIBUTE = "data-table";
 
-function standGeometryOf(attributes: string): Omit<StandPlace, "label"> | null {
-  const raw = attributes.match(new RegExp(`${STAND_GEOMETRY_ATTRIBUTE}="([^"]*)"`))?.[1];
+function geometryOf(attributes: string, name: string): { x: number; y: number; width: number; height: number; angle: number } | null {
+  const raw = attributes.match(new RegExp(`${name}="([^"]*)"`))?.[1];
   const [x, y, width, height, angle] = (raw ?? "").split(",").map(Number);
   return [x, y, width, height, angle].every(Number.isFinite) ? { x, y, width, height, angle } : null;
 }
 
 // Drawings made before stands carried their position cannot tell which stands
-// are neighbours.
+// are neighbours, or which belong to the reception.
 export function svgHasStandGeometry(svg: string): boolean {
   return svg.includes(`${STAND_GEOMETRY_ATTRIBUTE}="`);
 }
@@ -371,8 +411,8 @@ export function svgHasStandGeometry(svg: string): boolean {
 // The same list read back from a sketch drawing this module produced earlier
 // (the SVG kept on the event), for rebuilding the tables / stands without going
 // to iPlan again. Every table is drawn as its number followed by its
-// "seated/seats" caption; any other caption is a food stand, drawn with its
-// position so neighbours can be told apart.
+// "seated/seats" caption; any other caption is a food stand. Both are drawn
+// with their position, so neighbours and the reception can be told apart.
 export function sketchDraftFromSvg(svg: string): SketchDraft {
   const unescape = (value: string) =>
     value.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -382,30 +422,33 @@ export function sketchDraftFromSvg(svg: string): SketchDraft {
   const occupancy = /^(\d+)(?:\+(\d+))?\/(\d+)$/;
 
   const tables: SketchDraft["tables"] = [];
+  const tableBoxes: Box[] = [];
   const places: StandPlace[] = [];
-  const unplaced: { label: string }[] = [];
+  const unplaced: SketchDraft["foodStands"] = [];
   const seenUnplaced = new Set<string>();
   for (let i = 0; i < texts.length; i++) {
     const { attributes, text } = texts[i];
     const next = texts[i + 1]?.text.match(occupancy);
     if (/^\d{1,3}$/.test(text) && next) {
       tables.push({ label: text, capacity: Number(next[3]), seated: Number(next[1]) + Number(next[2] ?? 0) });
+      const box = geometryOf(attributes, TABLE_GEOMETRY_ATTRIBUTE);
+      if (box) tableBoxes.push(box);
       i += 1;
       continue;
     }
     if (occupancy.test(text) || /^\d+$/.test(text)) continue;
     if (NOT_A_STAND.some((word) => text.includes(word))) continue;
-    const geometry = standGeometryOf(attributes);
+    const geometry = geometryOf(attributes, STAND_GEOMETRY_ATTRIBUTE);
     if (geometry) {
       places.push({ label: text, ...geometry });
     } else if (!seenUnplaced.has(text)) {
       seenUnplaced.add(text);
-      unplaced.push({ label: text });
+      unplaced.push({ label: text, area: "hall" });
     }
   }
   return {
     tables: tables.sort((a, b) => Number(a.label) - Number(b.label)),
-    foodStands: [...groupStands(places), ...unplaced],
+    foodStands: numberRepeats([...buildStands(places, tableBoxes), ...unplaced]),
   };
 }
 
@@ -516,9 +559,7 @@ function shapeSvg(shape: SketchShape, assets: SketchAssets | null): { body: stri
     const fit = (Math.max(shape.width, shape.height) * 0.9) / Math.max(main.length, 1) * 1.5;
     const size = Math.max(24, Math.min(tableLike ? 64 : 56, shape.height * 0.5, fit));
     const upper = sub ? cy - size * 0.28 : cy;
-    const place = tableLike
-      ? ""
-      : ` ${STAND_GEOMETRY_ATTRIBUTE}="${round(shape.x)},${round(shape.y)},${round(shape.width)},${round(shape.height)},${round(shape.rotate_angle)}"`;
+    const place = ` ${tableLike ? TABLE_GEOMETRY_ATTRIBUTE : STAND_GEOMETRY_ATTRIBUTE}="${round(shape.x)},${round(shape.y)},${round(shape.width)},${round(shape.height)},${round(shape.rotate_angle)}"`;
     text = `<text${place} x="${round(cx)}" y="${round(upper)}" font-size="${round(size)}" text-anchor="middle" dominant-baseline="central" fill="${color}" font-weight="${tableLike ? 700 : 600}">${escapeXml(main)}</text>`;
     if (sub) {
       text += `<text x="${round(cx)}" y="${round(cy + size * 0.55)}" font-size="${round(size * 0.62)}" text-anchor="middle" dominant-baseline="central" fill="${color}">${escapeXml(sub)}</text>`;

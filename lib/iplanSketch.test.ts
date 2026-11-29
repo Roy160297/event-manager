@@ -32,7 +32,7 @@ const html = [
     table: { id: 1, num: 15, optioned: false, seats_count: 9, seated_total_guests_count: 7, seated_optioned_guests_count: 2 },
   }, imageBody(10422)),
   shapeAttr({
-    x: 1026.32, y: 2541.06, rotate_angle: 0, height: 170, width: 391, seatable: true, shape_text: "", z_index: 136, id: "7",
+    x: 1026.32, y: 1700, rotate_angle: 0, height: 170, width: 391, seatable: true, shape_text: "", z_index: 136, id: "7",
     name: "שולחן הושבה 16", dimensions_without_chairs: true, width_without_chairs: 390, height_without_chairs: 90,
     table: { id: 2, num: 2, optioned: false, seats_count: 18, seated_total_guests_count: 0, seated_optioned_guests_count: 0 },
   }),
@@ -146,10 +146,34 @@ describe("neighbouring stands share a waiter", () => {
     expect(sketchDraftFromSvg(svg).foodStands).toEqual(sketchDraft(sketch).foodStands);
   });
 
+  it("puts the stands far from the tables in the reception, each on its own even when they touch", () => {
+    const tableAt = (num: number, x: number, y: number) =>
+      shapeAttr({
+        x, y, rotate_angle: 0, height: 200, width: 200, seatable: true, shape_text: "", z_index: 1, id: `t${num}`, name: "שולחן עגול",
+        table: { id: num, num, optioned: false, seats_count: 9, seated_total_guests_count: 0, seated_optioned_guests_count: 0 },
+      });
+    const both = [
+      tableAt(1, 1000, 1000), tableAt(2, 1500, 1000), tableAt(3, 1000, 1500), tableAt(4, 1500, 1500),
+      stand("דג", 800, 800), stand("עוף", 800, 960),
+      // the reception area, far outside the hall: three strips in a row + one in the corner
+      stand("בשר נא וטאקו", 6000, 6000, 300, 40), stand("דגים נאים", 6300, 6000, 300, 40), stand("חמוצים", 6600, 6000, 300, 40),
+      stand("מזרח תיכון", 6600, 5000, 300, 40),
+    ].join("\n");
+    const draft = sketchDraft(parseSketchHtml(both));
+    expect(draft.foodStands).toEqual([
+      { label: "בשר נא וטאקו", area: "reception" },
+      { label: "דגים נאים", area: "reception" },
+      { label: "חמוצים", area: "reception" },
+      { label: "מזרח תיכון", area: "reception" },
+      { label: "דג + עוף", area: "hall" },
+    ]);
+    expect(sketchDraftFromSvg(renderSketchSvg(parseSketchHtml(both)))).toEqual(draft);
+  });
+
   it("lists stands of an older drawing (no positions) one by one", () => {
     const old = '<svg><text x="1" y="1">דג</text><text x="2" y="2">עוף</text><text x="3" y="3">דג</text></svg>';
     expect(svgHasStandGeometry(old)).toBe(false);
-    expect(sketchDraftFromSvg(old).foodStands).toEqual([{ label: "דג" }, { label: "עוף" }]);
+    expect(sketchDraftFromSvg(old).foodStands).toEqual([{ label: "דג", area: "hall" }, { label: "עוף", area: "hall" }]);
   });
 });
 
@@ -164,7 +188,7 @@ describe("sketchDraft", () => {
   });
 
   it("treats captioned shapes as food stands, once each, and leaves out the dance floor", () => {
-    expect(draft.foodStands).toEqual([{ label: "בשר כפול" }, { label: "סלטים" }]);
+    expect(draft.foodStands).toEqual([{ label: "בשר כפול", area: "hall" }, { label: "סלטים", area: "hall" }]);
   });
 
   it("does not list the curtain (or the dance floor) as a stand", () => {
@@ -172,7 +196,7 @@ describe("sketchDraft", () => {
       html,
       shapeAttr({ x: 5, y: 5, rotate_angle: 0, height: 20, width: 400, seatable: false, shape_text: "וילון שחור - למחיצה", z_index: 1, id: "20", name: "וילון" }),
     ].join("\n");
-    expect(sketchDraft(parseSketchHtml(withCurtain)).foodStands).toEqual([{ label: "בשר כפול" }, { label: "סלטים" }]);
+    expect(sketchDraft(parseSketchHtml(withCurtain)).foodStands.map((s) => s.label)).toEqual(["בשר כפול", "סלטים"]);
   });
 
   it("totals the seated chairs and summarises the hall", () => {
