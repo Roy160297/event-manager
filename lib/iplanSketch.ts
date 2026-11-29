@@ -178,7 +178,7 @@ const NOT_A_STAND = ["רחבת ריקודים", "וילון"];
 
 // Bumped whenever the way a sketch is turned into tables / stands changes, so
 // the next run applies already-seen sketches again.
-export const SKETCH_LOGIC_VERSION = 4;
+export const SKETCH_LOGIC_VERSION = 5;
 
 // A food stand as it sits in the sketch.
 export interface StandPlace {
@@ -314,6 +314,14 @@ function groupStands(places: StandPlace[], pair: boolean): string[] {
   return groups.sort((a, b) => a.first - b.first).map((group) => group.label);
 }
 
+// When a stand's position is not known (a PDF, or a drawing saved before stands
+// carried their position), the venue's usual reception stands are told by name.
+const RECEPTION_STAND_NAMES = ["דגים נאים", "בשר נא", "מזרח תיכון", "ים תיכון", "קבלת פנים", "קבלת הפנים"];
+
+export function areaByName(label: string): "reception" | "hall" {
+  return RECEPTION_STAND_NAMES.some((name) => label.includes(name)) ? "reception" : "hall";
+}
+
 interface Box {
   x: number;
   y: number;
@@ -443,7 +451,7 @@ export function sketchDraftFromSvg(svg: string): SketchDraft {
       places.push({ label: text, ...geometry });
     } else if (!seenUnplaced.has(text)) {
       seenUnplaced.add(text);
-      unplaced.push({ label: text, area: "hall" });
+      unplaced.push({ label: text, area: areaByName(text) });
     }
   }
   return {

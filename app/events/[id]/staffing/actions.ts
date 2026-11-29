@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { extractPdfText } from "@/lib/pdfImport";
 import { normalizeWaiterName, parseEventWaiterRoster } from "@/lib/eventWaiterImport";
 import { parseTableSketchDraft } from "@/lib/tableSketchImport";
-import { sketchDraftFromSvg, svgHasStandGeometry } from "@/lib/iplanSketch";
+import { areaByName, sketchDraftFromSvg, svgHasStandGeometry } from "@/lib/iplanSketch";
 import { syncLocationsFromSketch } from "@/lib/sketchSync";
 import { planSkillAssignments } from "@/lib/waiterAutoAssign";
 import { EVENT_DUTIES, dutyPhase } from "@/lib/waiterDuties";
@@ -435,15 +435,16 @@ export async function reimportLocationsFromSketch(
   if (downloadError || !file) throw new Error(downloadError?.message ?? "לא ניתן לקרוא את הסקיצה");
 
   // A sketch synced from iPlan is kept as a drawing (SVG); an uploaded one as a PDF.
-  let draft: { tables: { label: string; capacity: number; seated: number }[]; foodStands: { label: string }[]; warnings: string[] };
+  let draft: { tables: { label: string; capacity: number; seated: number }[]; foodStands: { label: string; area?: "reception" | "hall" }[]; warnings: string[] };
   if (isSvg) {
     const svg = await file.text();
     draft = { ...sketchDraftFromSvg(svg), warnings: [] };
     if (draft.foodStands.length > 0 && !svgHasStandGeometry(svg)) {
-      draft.warnings.push("הסקיצה נשמרה לפני שעמדות נשמרו עם מיקומן, ולכן לא זוהו עמדות צמודות ועמדות קבלת הפנים. הריצו סנכרון מ-iPlan מחדש, או העבירו עמדות לקבלת הפנים ידנית.");
+      draft.warnings.push("הסקיצה נשמרה לפני שעמדות נשמרו עם מיקומן, ולכן לא זוהו עמדות צמודות, ועמדות קבלת הפנים זוהו לפי שם בלבד. הריצו סנכרון מ-iPlan מחדש כדי לאחד עמדות צמודות.");
     }
   } else {
-    draft = parseTableSketchDraft(await extractPdfText(Buffer.from(await file.arrayBuffer())));
+    const parsed = parseTableSketchDraft(await extractPdfText(Buffer.from(await file.arrayBuffer())));
+    draft = { ...parsed, foodStands: parsed.foodStands.map((stand) => ({ ...stand, area: areaByName(stand.label) })) };
     if (draft.foodStands.length > 1) {
       draft.warnings.push("קובץ PDF לא כולל מיקום עמדות, ולכן עמדות צמודות (למשל דג ועוף) מופיעות כל אחת לחוד - איחדו ידנית במידת הצורך.");
     }

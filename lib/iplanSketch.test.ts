@@ -170,6 +170,15 @@ describe("neighbouring stands share a waiter", () => {
     expect(sketchDraftFromSvg(renderSketchSvg(parseSketchHtml(both)))).toEqual(draft);
   });
 
+  it("tells the usual reception stands by name when no position is known", () => {
+    const old = '<svg><text x="1" y="1">דגים נאים</text><text x="2" y="2">מזרח תיכון</text><text x="3" y="3">סלטים</text></svg>';
+    expect(sketchDraftFromSvg(old).foodStands).toEqual([
+      { label: "דגים נאים", area: "reception" },
+      { label: "מזרח תיכון", area: "reception" },
+      { label: "סלטים", area: "hall" },
+    ]);
+  });
+
   it("lists stands of an older drawing (no positions) one by one", () => {
     const old = '<svg><text x="1" y="1">דג</text><text x="2" y="2">עוף</text><text x="3" y="3">דג</text></svg>';
     expect(svgHasStandGeometry(old)).toBe(false);
