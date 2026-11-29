@@ -178,7 +178,7 @@ const NOT_A_STAND = ["רחבת ריקודים", "וילון"];
 
 // Bumped whenever the way a sketch is turned into tables / stands changes, so
 // the next run applies already-seen sketches again.
-export const SKETCH_LOGIC_VERSION = 5;
+export const SKETCH_LOGIC_VERSION = 6;
 
 // A food stand as it sits in the sketch.
 export interface StandPlace {
@@ -255,12 +255,35 @@ function rectangleGap(a: StandPlace, b: StandPlace): number {
   return best;
 }
 
+export const RECEPTION_BAR = "בשר נא ודגים נאים";
+const isRawBarPart = (label: string) => label.includes("בשר נא") || label.includes("דגים נאים");
+
+// The name of several stands worked as one. The reception's raw-meat and
+// raw-fish stands (with the nameless strip between them) are one stand with
+// several waiters on it.
+function joinLabels(labels: string[]): string {
+  const named = labels.filter((label) => label !== UNNAMED_STAND);
+  if (named.length === 0) return UNNAMED_STAND;
+  if (named.some((label) => label.includes("בשר נא")) && named.some((label) => label.includes("דגים נאים"))) {
+    return [RECEPTION_BAR, ...named.filter((label) => !isRawBarPart(label))].join(" + ");
+  }
+  return named.join(" + ");
+}
+
+// Stands without a position (a PDF, an older drawing): the reception's raw
+// bar is merged by name.
+export function mergeReceptionBar<T extends { label: string; area: "reception" | "hall" }>(stands: T[]): T[] {
+  const parts = stands.filter((stand) => stand.area === "reception" && isRawBarPart(stand.label));
+  if (parts.length < 2) return stands;
+  return stands.flatMap((stand) => (parts.includes(stand) ? (stand === parts[0] ? [{ ...stand, label: RECEPTION_BAR }] : []) : [stand]));
+}
+
 // Stands that sit side by side (a "דג" strip against an "עוף" strip) are
 // worked by one waiter, so every pair of neighbours becomes one stand
 // ("דג + עוף"). A row of three is a pair plus a single. Only a shape drawn
 // twice in the same spot is dropped - the same caption on two different stands
 // is two stands. Without `pair`, each stand stays on its own.
-function groupStands(places: StandPlace[], pair: boolean): string[] {
+function groupStands(places: StandPlace[], maxGroup: number): string[] {
   const unique: StandPlace[] = [];
   for (const place of places) {
     const twin = unique.some(
@@ -274,7 +297,7 @@ function groupStands(places: StandPlace[], pair: boolean): string[] {
     );
     if (!twin) unique.push(place);
   }
-  if (!pair) return unique.map((place) => place.label);
+  if (maxGroup <= 1) return unique.map((place) => place.label);
 
   const parent = unique.map((_, index) => index);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
@@ -305,9 +328,9 @@ function groupStands(places: StandPlace[], pair: boolean): string[] {
         ? centre(a).y - centre(b).y || centre(a).x - centre(b).x
         : centre(a).x - centre(b).x || centre(a).y - centre(b).y,
     );
-    for (let i = 0; i < ordered.length; i += 2) {
-      const group = ordered.slice(i, i + 2);
-      groups.push({ label: group.map((p) => p.label).join(" + "), first: Math.min(...group.map((p) => order.get(p)!)) });
+    for (let i = 0; i < ordered.length; i += maxGroup) {
+      const group = ordered.slice(i, i + maxGroup);
+      groups.push({ label: joinLabels(group.map((p) => p.label)), first: Math.min(...group.map((p) => order.get(p)!)) });
     }
   }
   // Same order as the shapes come in the sketch, so a re-sync keeps its labels.
@@ -351,8 +374,8 @@ function buildStands(places: StandPlace[], tables: Box[]): SketchDraft["foodStan
   const reception = places.filter((place) => isReceptionStand(place, tables));
   const hall = places.filter((place) => !reception.includes(place));
   const stands: SketchDraft["foodStands"] = [
-    ...groupStands(reception, false).map((label) => ({ label, area: "reception" as const })),
-    ...groupStands(hall, true).map((label) => ({ label, area: "hall" as const })),
+    ...groupStands(reception, Infinity).map((label) => ({ label, area: "reception" as const })),
+    ...groupStands(hall, 2).map((label) => ({ label, area: "hall" as const })),
   ];
   return numberRepeats(stands);
 }
@@ -473,7 +496,7 @@ export function sketchDraftFromSvg(svg: string): SketchDraft {
   }
   return {
     tables: tables.sort((a, b) => Number(a.label) - Number(b.label)),
-    foodStands: numberRepeats([...buildStands(places, tableBoxes), ...unplaced]),
+    foodStands: numberRepeats([...buildStands(places, tableBoxes), ...mergeReceptionBar(unplaced)]),
   };
 }
 

@@ -146,7 +146,7 @@ describe("neighbouring stands share a waiter", () => {
     expect(sketchDraftFromSvg(svg).foodStands).toEqual(sketchDraft(sketch).foodStands);
   });
 
-  it("puts the stands far from the tables in the reception, each on its own even when they touch", () => {
+  it("puts the stands far from the tables in the reception; the raw bar is one stand, the corner stand its own", () => {
     const tableAt = (num: number, x: number, y: number) =>
       shapeAttr({
         x, y, rotate_angle: 0, height: 200, width: 200, seatable: true, shape_text: "", z_index: 1, id: `t${num}`, name: "שולחן עגול",
@@ -156,14 +156,13 @@ describe("neighbouring stands share a waiter", () => {
       tableAt(1, 1000, 1000), tableAt(2, 1500, 1000), tableAt(3, 1000, 1500), tableAt(4, 1500, 1500),
       stand("דג", 800, 800), stand("עוף", 800, 960),
       // the reception area, far outside the hall: three strips in a row + one in the corner
-      stand("בשר נא וטאקו", 6000, 6000, 300, 40), stand("דגים נאים", 6300, 6000, 300, 40), stand("חמוצים", 6600, 6000, 300, 40),
+      stand("בשר נא וטאקו", 6000, 6000, 300, 40), stand("דגים נאים", 6600, 6000, 300, 40),
+      shapeAttr({ x: 6300, y: 6000, rotate_angle: 0, height: 40, width: 300, seatable: false, shape_text: "", z_index: 1, id: "mid", name: "מזנון" }),
       stand("מזרח תיכון", 6600, 5000, 300, 40),
     ].join("\n");
     const draft = sketchDraft(parseSketchHtml(both));
     expect(draft.foodStands).toEqual([
-      { label: "בשר נא וטאקו", area: "reception" },
-      { label: "דגים נאים", area: "reception" },
-      { label: "חמוצים", area: "reception" },
+      { label: "בשר נא ודגים נאים", area: "reception" },
       { label: "מזרח תיכון", area: "reception" },
       { label: "דג + עוף", area: "hall" },
     ]);
@@ -188,9 +187,17 @@ describe("neighbouring stands share a waiter", () => {
     ].join("\n");
     const sketch = parseSketchHtml(reception);
     const draft = sketchDraft(sketch);
-    expect(draft.foodStands.map((s) => s.label)).toEqual(["בשר נא וטאקו", "עמדה ללא שם", "דגים נאים", "עמדה ללא שם (2)"]);
+    expect(draft.foodStands.map((s) => s.label)).toEqual(["בשר נא ודגים נאים", "עמדה ללא שם"]);
     expect(draft.foodStands.every((s) => s.area === "reception")).toBe(true);
     expect(sketchDraftFromSvg(renderSketchSvg(sketch))).toEqual(draft);
+  });
+
+  it("merges the raw bar by name when no position is known", () => {
+    const old = '<svg><text x="1" y="1">בשר נא וטאקו</text><text x="2" y="2">דגים נאים</text><text x="3" y="3">מזרח תיכון</text></svg>';
+    expect(sketchDraftFromSvg(old).foodStands).toEqual([
+      { label: "בשר נא ודגים נאים", area: "reception" },
+      { label: "מזרח תיכון", area: "reception" },
+    ]);
   });
 
   it("tells the usual reception stands by name when no position is known", () => {

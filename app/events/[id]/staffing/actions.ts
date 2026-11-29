@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { extractPdfText } from "@/lib/pdfImport";
 import { normalizeWaiterName, parseEventWaiterRoster } from "@/lib/eventWaiterImport";
 import { parseTableSketchDraft } from "@/lib/tableSketchImport";
-import { areaByName, sketchDraftFromSvg, svgHasStandGeometry } from "@/lib/iplanSketch";
+import { areaByName, mergeReceptionBar, sketchDraftFromSvg, svgHasStandGeometry } from "@/lib/iplanSketch";
 import { syncLocationsFromSketch } from "@/lib/sketchSync";
 import { planSkillAssignments } from "@/lib/waiterAutoAssign";
 import { EVENT_DUTIES, dutyPhase } from "@/lib/waiterDuties";
@@ -444,7 +444,7 @@ export async function reimportLocationsFromSketch(
     }
   } else {
     const parsed = parseTableSketchDraft(await extractPdfText(Buffer.from(await file.arrayBuffer())));
-    draft = { ...parsed, foodStands: parsed.foodStands.map((stand) => ({ ...stand, area: areaByName(stand.label) })) };
+    draft = { ...parsed, foodStands: mergeReceptionBar(parsed.foodStands.map((stand) => ({ ...stand, area: areaByName(stand.label) }))) };
     if (draft.foodStands.length > 1) {
       draft.warnings.push("קובץ PDF לא כולל מיקום עמדות, ולכן עמדות צמודות (למשל דג ועוף) מופיעות כל אחת לחוד - איחדו ידנית במידת הצורך.");
     }
