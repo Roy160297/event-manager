@@ -64,9 +64,15 @@ describe("mergeReportValues", () => {
     expect(merged).toEqual({ a: "1", b: "2", removed: "gone-field" });
   });
 
-  it("never stores the derived floor manager field", () => {
-    const merged = mergeReportValues(fields, {}, form({ [reportInputName("floor")]: "someone" }));
-    expect(merged).toEqual({});
+  it("stores a floor manager typed into the report", () => {
+    expect(mergeReportValues(fields, {}, form({ [reportInputName("floor")]: " someone " }))).toEqual({ floor: "someone" });
+    expect(mergeReportValues(fields, {}, form({ [reportInputName("floor")]: "someone" }), "Dana")).toEqual({ floor: "someone" });
+  });
+
+  it("does not freeze the event's own floor manager into the report, and clears an override", () => {
+    expect(mergeReportValues(fields, {}, form({ [reportInputName("floor")]: "Dana" }), "Dana")).toEqual({});
+    expect(mergeReportValues(fields, { floor: "old" }, form({ [reportInputName("floor")]: "Dana" }), "Dana")).toEqual({});
+    expect(mergeReportValues(fields, { floor: "old" }, form({ [reportInputName("floor")]: "" }), "Dana")).toEqual({});
   });
 });
 
@@ -75,5 +81,7 @@ describe("displayValue", () => {
     expect(displayValue(field("a"), { a: " 5 " }, null)).toBe("5");
     expect(displayValue(field("a"), {}, null)).toBeNull();
     expect(displayValue(field("floor", { type: "floor_manager" }), {}, "Dana")).toBe("Dana");
+    expect(displayValue(field("floor", { type: "floor_manager" }), {}, null)).toBeNull();
+    expect(displayValue(field("floor", { type: "floor_manager" }), { floor: "Sam" }, "Dana")).toBe("Sam");
   });
 });

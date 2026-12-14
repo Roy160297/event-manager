@@ -7,7 +7,7 @@ export const REPORT_FIELD_TYPE_LABELS: Record<ReportFieldType, string> = {
   number: "מספר",
   time: "שעה",
   longtext: "טקסט ארוך (תיבה גדולה)",
-  floor_manager: "מנהל הפלור של האירוע (אוטומטי)",
+  floor_manager: "מנהל הפלור (נלקח מהאירוע, וניתן למלא בדוח)",
 };
 
 // One line of the event summary report as the venue defined it (see the
@@ -72,25 +72,32 @@ export const reportInputName = (key: string) => `rf_${key}`;
 
 // The values to save: the event's existing ones, with every editable field
 // replaced by what the form sent (blank clears it). Values of fields that no
-// longer exist, and derived fields, are left as they are.
-export function mergeReportValues(fields: ReportField[], existing: ReportValues, formData: FormData): ReportValues {
+// longer exist are left as they are. The floor manager field starts out as the
+// event's own floor manager; it is only saved when it says something else (or
+// there is no floor manager on the event), so it keeps following the event.
+export function mergeReportValues(
+  fields: ReportField[],
+  existing: ReportValues,
+  formData: FormData,
+  eventFloorManagerName: string | null = null,
+): ReportValues {
   const merged: ReportValues = { ...existing };
   for (const field of fields) {
-    if (field.type === "floor_manager") continue;
     const raw = formData.get(reportInputName(field.key));
     if (raw === null) continue;
     const value = String(raw).trim();
-    if (value) merged[field.key] = value;
+    if (value && !(field.type === "floor_manager" && value === eventFloorManagerName?.trim())) merged[field.key] = value;
     else delete merged[field.key];
   }
   return merged;
 }
 
-// What a field shows read-only (and in print): the saved value, the event's
-// floor manager for the derived field, otherwise nothing.
+// What a field shows read-only (and in print): the saved value; for the floor
+// manager field the event's floor manager when nothing was filled in.
 export function displayValue(field: ReportField, values: ReportValues, floorManagerName: string | null): string | null {
-  if (field.type === "floor_manager") return floorManagerName;
-  return values[field.key]?.trim() || null;
+  const saved = values[field.key]?.trim() || null;
+  if (field.type === "floor_manager") return saved ?? floorManagerName;
+  return saved;
 }
 
 // A new field's key: stable, unique among the existing ones, never reused.

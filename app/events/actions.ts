@@ -253,9 +253,22 @@ export async function updateEventSummaryReport(eventId: string, formData: FormDa
 
   const [fields, { data: event }] = await Promise.all([
     loadReportFields(supabase),
-    supabase.from("events").select("report_values").eq("id", eventId).maybeSingle<{ report_values: ReportValues | null }>(),
+    supabase
+      .from("events")
+      .select("report_values, floor_manager_id")
+      .eq("id", eventId)
+      .maybeSingle<{ report_values: ReportValues | null; floor_manager_id: string | null }>(),
   ]);
-  const values = mergeReportValues(fields, event?.report_values ?? {}, formData);
+  let floorManagerName: string | null = null;
+  if (event?.floor_manager_id) {
+    const { data: floorManager } = await supabase
+      .from("staff")
+      .select("name")
+      .eq("id", event.floor_manager_id)
+      .maybeSingle<{ name: string }>();
+    floorManagerName = floorManager?.name ?? null;
+  }
+  const values = mergeReportValues(fields, event?.report_values ?? {}, formData, floorManagerName);
 
   const { error } = await supabase.from("events").update({ report_values: values }).eq("id", eventId);
   if (error) throw new Error(error.message);

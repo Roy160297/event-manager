@@ -438,10 +438,12 @@ export default async function TasksPage({
           <SaveDetailsForm action={saveSummaryReport} message="הדוח נשמר בהצלחה" className="flex flex-col gap-4">
             <div className="grid gap-3 sm:grid-cols-2">
               {shortFields(reportFields)
-                .filter((field) => field.type !== "floor_manager")
                 .map((field) => {
                   const name = reportInputName(field.key);
-                  const defaultValue = reportValues[field.key] ?? field.defaultValue ?? "";
+                  const defaultValue =
+                    field.type === "floor_manager"
+                      ? displayValue(field, reportValues, floorManagerName) ?? ""
+                      : reportValues[field.key] ?? field.defaultValue ?? "";
                   const input =
                     field.type === "time" ? (
                       <TimeField name={name} defaultValue={defaultValue} />

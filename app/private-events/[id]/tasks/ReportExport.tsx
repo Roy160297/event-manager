@@ -11,6 +11,7 @@ export function ReportExport({ event }: { event: PrivateEventRow }) {
     ["כמות אורחים סופית - אייפלן", event.report_guests_iplan],
     ["כמות ילדים (אורחים)", event.report_children_count],
     ["שעת עזיבה", event.report_exit_time ? formatTime(event.report_exit_time) : null],
+    ["מנהל פלור", event.report_floor_manager],
   ];
 
   return (
