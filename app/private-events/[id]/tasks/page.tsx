@@ -79,10 +79,6 @@ export default async function PrivateTasksPage({ params }: { params: Promise<{ i
                 <TimeField name="report_exit_time" defaultValue={event.report_exit_time?.slice(0, 5) ?? ""} />
               </label>
             </div>
-            <label className="flex flex-col gap-1 text-sm sm:max-w-xs">
-              <span className="font-medium">מנהל פלור</span>
-              <input name="report_floor_manager" defaultValue={event.report_floor_manager ?? ""} className={inputClass} />
-            </label>
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium">הערות</span>
               <textarea name="report_notes" defaultValue={event.report_notes ?? ""} rows={4} className={inputClass} />

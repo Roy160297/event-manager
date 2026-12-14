@@ -78,7 +78,6 @@ export async function savePrivateEventReport(eventId: string, formData: FormData
       report_guests_iplan: text("report_guests_iplan"),
       report_children_count: text("report_children_count"),
       report_exit_time: text("report_exit_time"),
-      report_floor_manager: text("report_floor_manager"),
       report_notes: text("report_notes"),
     })
     .eq("id", eventId);

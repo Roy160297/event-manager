@@ -364,7 +364,6 @@ export interface PrivateEventRow {
   report_guests_iplan: string | null;
   report_children_count: string | null;
   report_exit_time: string | null;
-  report_floor_manager: string | null;
   report_notes: string | null;
   deleted_at: string | null;
   created_at: string;
